@@ -108,6 +108,7 @@ export function mountSortVisualizer(root: Document = document): () => void {
   let currentArray: number[] = [];
   let currentPresetKey: PresetKey = 'random';
   let runState: RunState = 'idle';
+  let isCompleted = false;
   let doneCount = 0;
 
   const panels = PANEL_DEFINITIONS.map(({ containerId, compareId, swapId }) =>
@@ -134,6 +135,10 @@ export function mountSortVisualizer(root: Document = document): () => void {
   }
 
   function applyArray(arr: number[], presetKey: PresetKey = currentPresetKey): void {
+    if (isCompleted) {
+      isCompleted = false;
+      updateStartButton();
+    }
     currentArray = arr;
     currentPresetKey = presetKey;
     panels.forEach((panel) => panel.setArray(arr));
@@ -147,6 +152,14 @@ export function mountSortVisualizer(root: Document = document): () => void {
   }
 
   function updateStartButton(): void {
+    if (isCompleted) {
+      btnStart.textContent = '✓ 完了';
+      btnStart.classList.remove('running');
+      btnStart.disabled = true;
+      return;
+    }
+
+    btnStart.disabled = false;
     switch (runState) {
       case 'running':
         btnStart.textContent = '⏸ 一時停止';
@@ -186,6 +199,7 @@ export function mountSortVisualizer(root: Document = document): () => void {
     doneCount++;
     if (doneCount === panels.length) {
       runState = 'idle';
+      isCompleted = true;
       updateStartButton();
       setPresetButtonsDisabled(false);
       sizeSlider.disabled = false;
@@ -195,6 +209,7 @@ export function mountSortVisualizer(root: Document = document): () => void {
   function reset(): void {
     panels.forEach((panel) => panel.stop());
     runState = 'idle';
+    isCompleted = false;
     updateStartButton();
     setPresetButtonsDisabled(false);
     sizeSlider.disabled = false;
@@ -203,6 +218,7 @@ export function mountSortVisualizer(root: Document = document): () => void {
 
   function start(): void {
     doneCount = 0;
+    isCompleted = false;
     const interval = getCurrentInterval();
     panels.forEach((panel, index) => panel.start(PANEL_DEFINITIONS[index].algorithm, interval));
     runState = 'running';

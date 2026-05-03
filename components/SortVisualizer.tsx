@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { mountSortVisualizer } from '@/js/main';
+import { mountSortVisualizer } from '@/lib/main';
 
 export function SortVisualizer() {
   useEffect(() => {
@@ -142,4 +142,5 @@ export function SortVisualizer() {
     </div>
   );
 }
+
 
