@@ -1,3 +1,4 @@
+/** マージソートのステップを逐次生成する。 */
 import type { SortStep } from '../types';
 
 function* merge(array: number[], left: number, mid: number, right: number): Generator<SortStep, void, unknown> {

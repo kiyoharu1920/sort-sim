@@ -1,300 +1,453 @@
+/** ソートビジュアライザの状態遷移とUIイベントを統括するエントリ。 */
 import { SortPanel } from './SortPanel';
-import { bubbleSort } from './algorithms/bubble';
-import { combSort } from './algorithms/comb';
-import { heapSort } from './algorithms/heap';
-import { insertionSort } from './algorithms/insertion';
-import { mergeSort } from './algorithms/merge';
-import { quickSort } from './algorithms/quick';
-import { selectionSort } from './algorithms/selection';
-import { shellSort } from './algorithms/shell';
-import type { PanelDefinition, PresetDefinition, PresetKey, RunState } from './types';
-
-const PANEL_DEFINITIONS: PanelDefinition[] = [
-  { containerId: 'bars-bubble', compareId: 'bubble-compare', swapId: 'bubble-swap', algorithm: bubbleSort, complexity: { average: 'O(n^2)', worst: 'O(n^2)' } },
-  { containerId: 'bars-selection', compareId: 'selection-compare', swapId: 'selection-swap', algorithm: selectionSort, complexity: { average: 'O(n^2)', worst: 'O(n^2)' } },
-  { containerId: 'bars-insertion', compareId: 'insertion-compare', swapId: 'insertion-swap', algorithm: insertionSort, complexity: { average: 'O(n^2)', worst: 'O(n^2)' } },
-  { containerId: 'bars-shell', compareId: 'shell-compare', swapId: 'shell-swap', algorithm: shellSort, complexity: { average: 'O(n^1.5)', worst: 'O(n^2)' } },
-  { containerId: 'bars-merge', compareId: 'merge-compare', swapId: 'merge-swap', algorithm: mergeSort, complexity: { average: 'O(n log n)', worst: 'O(n log n)' } },
-  { containerId: 'bars-heap', compareId: 'heap-compare', swapId: 'heap-swap', algorithm: heapSort, complexity: { average: 'O(n log n)', worst: 'O(n log n)' } },
-  { containerId: 'bars-quick', compareId: 'quick-compare', swapId: 'quick-swap', algorithm: quickSort, complexity: { average: 'O(n log n)', worst: 'O(n^2)' } },
-  { containerId: 'bars-comb', compareId: 'comb-compare', swapId: 'comb-swap', algorithm: combSort, complexity: { average: 'O(n^2/2^p)', worst: 'O(n^2)' } },
-];
-
-const PRESET_DEFINITIONS: PresetDefinition[] = [
-  { key: 'random', buttonId: 'btn-random' },
-  { key: 'fewDup', buttonId: 'btn-few-dup' },
-  { key: 'manyDup', buttonId: 'btn-many-dup' },
-  { key: 'sorted', buttonId: 'btn-sorted' },
-  { key: 'reversed', buttonId: 'btn-reversed' },
-];
-
-function shuffle(arr: number[]): number[] {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-}
-
-function generateRandom(size: number): number[] {
-  return shuffle(Array.from({ length: size }, (_, i) => Math.round(((i + 1) * 99) / size)));
-}
-
-function generateFewDuplicates(size: number): number[] {
-  const uniqueCount = Math.max(Math.round(size * 0.7), 5);
-  const base = Array.from({ length: uniqueCount }, (_, i) => Math.round(((i + 1) * 99) / uniqueCount));
-  const arr = Array.from({ length: size }, (_, i) => base[i % uniqueCount]);
-  return shuffle(arr);
-}
-
-function generateManyDuplicates(size: number): number[] {
-  const vals = [20, 45, 70, 90];
-  return shuffle(Array.from({ length: size }, (_, i) => vals[i % vals.length]));
-}
-
-function generateSorted(size: number): number[] {
-  return Array.from({ length: size }, (_, i) => Math.round(((i + 1) * 99) / size));
-}
-
-function generateReversed(size: number): number[] {
-  return generateSorted(size).reverse();
-}
-
-const PRESET_GENERATORS: Record<PresetKey, (size: number) => number[]> = {
-  random: generateRandom,
-  fewDup: generateFewDuplicates,
-  manyDup: generateManyDuplicates,
-  sorted: generateSorted,
-  reversed: generateReversed,
-};
+import { PANEL_DEFINITIONS, PRESET_DEFINITIONS } from './config';
+import { PRESET_GENERATORS } from './arrayGenerators';
+import type { PresetKey, RunState, SortAlgorithm, SortKey } from './types';
 
 function speedToInterval(speed: number): number {
   return Math.round(305 - speed * 30);
 }
 
-export function mountSortVisualizer(root: Document = document): () => void {
-  const sizeSliderCandidate = root.getElementById('size-slider');
-  const sizeLabelCandidate = root.getElementById('size-label');
-  const speedSliderCandidate = root.getElementById('speed-slider');
-  const speedLabelCandidate = root.getElementById('speed-label');
-  const btnStartCandidate = root.getElementById('btn-start');
-  const btnResetCandidate = root.getElementById('btn-reset');
+function getEl<T extends HTMLElement>(
+  root: Document,
+  id: string,
+  Type: abstract new (...args: never[]) => T,
+): T | null {
+  const el = root.getElementById(id);
+  return el instanceof Type ? el : null;
+}
 
-  if (!(sizeSliderCandidate instanceof HTMLInputElement)
-    || !(sizeLabelCandidate instanceof HTMLElement)
-    || !(speedSliderCandidate instanceof HTMLInputElement)
-    || !(speedLabelCandidate instanceof HTMLElement)
-    || !(btnStartCandidate instanceof HTMLButtonElement)
-    || !(btnResetCandidate instanceof HTMLButtonElement)) {
-    return () => {};
+const PANEL_HIDE_MS = 320;
+const PANEL_MOVE_EPSILON = 0.5;
+
+interface PanelPosition {
+  left: number;
+  top: number;
+}
+
+interface PanelRuntime {
+  key: SortKey;
+  algorithm: SortAlgorithm;
+  panel: SortPanel;
+  panelElement: HTMLElement;
+  selector: HTMLInputElement;
+  hideTimer: ReturnType<typeof setTimeout> | null;
+}
+
+type PanelAction = (runtime: PanelRuntime) => void;
+type DoneEvent = { key: SortKey; doneAtMs: number };
+
+interface CoreElements {
+  sizeSlider: HTMLInputElement;
+  sizeLabel: HTMLElement;
+  speedSlider: HTMLInputElement;
+  speedLabel: HTMLElement;
+  completionRankToggle: HTMLInputElement;
+  btnStart: HTMLButtonElement;
+  btnReset: HTMLButtonElement;
+}
+
+function collectCoreElements(root: Document): CoreElements | null {
+  const sizeSlider = getEl(root, 'size-slider', HTMLInputElement);
+  const sizeLabel = getEl(root, 'size-label', HTMLElement);
+  const speedSlider = getEl(root, 'speed-slider', HTMLInputElement);
+  const speedLabel = getEl(root, 'speed-label', HTMLElement);
+  const completionRankToggle = getEl(root, 'completion-rank-toggle', HTMLInputElement);
+  const btnStart = getEl(root, 'btn-start', HTMLButtonElement);
+  const btnReset = getEl(root, 'btn-reset', HTMLButtonElement);
+
+  if (!sizeSlider || !sizeLabel || !speedSlider || !speedLabel || !completionRankToggle || !btnStart || !btnReset) {
+    return null;
   }
 
-  const sizeSlider = sizeSliderCandidate;
-  const sizeLabel = sizeLabelCandidate;
-  const speedSlider = speedSliderCandidate;
-  const speedLabel = speedLabelCandidate;
-  const btnStart = btnStartCandidate;
-  const btnReset = btnResetCandidate;
+  return { sizeSlider, sizeLabel, speedSlider, speedLabel, completionRankToggle, btnStart, btnReset };
+}
 
-  const presetButtons = {} as Record<PresetKey, HTMLButtonElement>;
+function collectPresetButtons(root: Document): Record<PresetKey, HTMLButtonElement> | null {
+  const buttons = {} as Partial<Record<PresetKey, HTMLButtonElement>>;
   for (const { key, buttonId } of PRESET_DEFINITIONS) {
-    const button = root.getElementById(buttonId);
-    if (!(button instanceof HTMLButtonElement)) {
-      return () => {};
-    }
-    presetButtons[key] = button;
+    const button = getEl(root, buttonId, HTMLButtonElement);
+    if (!button) return null;
+    buttons[key] = button;
   }
+  return buttons as Record<PresetKey, HTMLButtonElement>;
+}
 
-  let currentArray: number[] = [];
-  let currentPresetKey: PresetKey = 'random';
-  let runState: RunState = 'idle';
-  let isCompleted = false;
-  let doneCount = 0;
+function buildPanelRuntimes(
+  root: Document,
+  onDone: (event: DoneEvent) => void,
+): PanelRuntime[] | null {
+  const runtimes: PanelRuntime[] = [];
+  for (const def of PANEL_DEFINITIONS) {
+    const panelElement = getEl(root, def.panelId, HTMLElement);
+    const selector = getEl(root, def.selectorId, HTMLInputElement);
+    if (!panelElement || !selector) return null;
 
-  const panels = PANEL_DEFINITIONS.map(({ containerId, compareId, swapId }) =>
-    new SortPanel({ containerId, compareId, swapId, onDone: onPanelDone }),
-  );
-
-  function getCurrentSize(): number {
-    return Number(sizeSlider.value);
-  }
-
-  function getCurrentInterval(): number {
-    return speedToInterval(Number(speedSlider.value));
-  }
-
-  function generateArrayByPreset(presetKey: PresetKey, size: number = getCurrentSize()): number[] {
-    const generator = PRESET_GENERATORS[presetKey] || PRESET_GENERATORS.random;
-    return generator(size);
-  }
-
-  function setActivePresetButton(presetKey: PresetKey): void {
-    Object.entries(presetButtons).forEach(([key, button]) => {
-      button.classList.toggle('active', key === presetKey);
+    runtimes.push({
+      key: def.key,
+      algorithm: def.algorithm,
+      panelElement,
+      selector,
+      hideTimer: null,
+      panel: new SortPanel({
+        root,
+        containerId: def.containerId,
+        compareId: def.compareId,
+        swapId: def.swapId,
+        onDone: (doneAtMs) => onDone({ key: def.key, doneAtMs }),
+      }),
     });
+  }
+  return runtimes;
+}
+
+export function mountSortVisualizer(root: Document = document): () => void {
+  const coreElements = collectCoreElements(root);
+  if (!coreElements) return () => {};
+  const { sizeSlider, sizeLabel, speedSlider, speedLabel, completionRankToggle, btnStart, btnReset } = coreElements;
+
+  const presetButtonsCandidate = collectPresetButtons(root);
+  if (!presetButtonsCandidate) return () => {};
+  const presetButtons = presetButtonsCandidate;
+
+  // ── State ──
+  let currentArray: number[]  = [];
+  let currentPresetKey: PresetKey = 'random';
+  let runState: RunState      = 'idle';
+  let doneCount               = 0;
+  let activeRunKeys           = new Set<SortKey>();
+  let completionOrder: SortKey[] = [];
+  let rankByCompletionEnabled = completionRankToggle.checked;
+
+  const panelRuntimesCandidate = buildPanelRuntimes(root, onDone);
+  if (!panelRuntimesCandidate) return () => {};
+  const panelRuntimes = panelRuntimesCandidate;
+  const initialOrder = new Map<SortKey, number>(panelRuntimes.map(({ key }, idx) => [key, idx]));
+
+  // ── Helpers ──
+
+  const getCurrentSize     = () => Number(sizeSlider.value);
+  const getCurrentInterval = () => speedToInterval(Number(speedSlider.value));
+
+  function generateArray(presetKey: PresetKey, size = getCurrentSize()): number[] {
+    return (PRESET_GENERATORS[presetKey] ?? PRESET_GENERATORS.random)(size);
   }
 
   function applyArray(arr: number[], presetKey: PresetKey = currentPresetKey): void {
-    if (isCompleted) {
-      isCompleted = false;
-      updateStartButton();
+    if (runState === 'completed') {
+      setRunState('idle');
     }
-    currentArray = arr;
+    currentArray     = arr;
     currentPresetKey = presetKey;
-    panels.forEach((panel) => panel.setArray(arr));
-    setActivePresetButton(currentPresetKey);
+    panelRuntimes.forEach(({ panel }) => panel.setArray(arr));
+    Object.entries(presetButtons).forEach(([k, btn]) => btn.classList.toggle('active', k === presetKey));
   }
 
   function setPresetButtonsDisabled(disabled: boolean): void {
-    Object.values(presetButtons).forEach((button) => {
-      button.disabled = disabled;
+    Object.values(presetButtons).forEach((button) => { button.disabled = disabled; });
+  }
+
+  function setSortSelectorsDisabled(disabled: boolean): void {
+    panelRuntimes.forEach(({ selector }) => { selector.disabled = disabled; });
+  }
+
+  function getSelectedKeys(): SortKey[] {
+    return panelRuntimes.filter(({ selector }) => selector.checked).map(({ key }) => key);
+  }
+
+  function clearHideTimer(runtime: PanelRuntime): void {
+    if (runtime.hideTimer !== null) {
+      clearTimeout(runtime.hideTimer);
+      runtime.hideTimer = null;
+    }
+  }
+
+  function measureVisiblePanelPositions(): Map<SortKey, PanelPosition> {
+    const positions = new Map<SortKey, PanelPosition>();
+    panelRuntimes.forEach(({ key, panelElement, selector }) => {
+      if (!selector.checked || panelElement.classList.contains('hidden-by-filter')) return;
+      const rect = panelElement.getBoundingClientRect();
+      positions.set(key, { left: rect.left, top: rect.top });
+    });
+    return positions;
+  }
+
+  function animatePanelMoves(previousPositions: Map<SortKey, PanelPosition>): void {
+    const movingPanels: HTMLElement[] = [];
+
+    panelRuntimes.forEach(({ key, panelElement, selector }) => {
+      if (!selector.checked || panelElement.classList.contains('hidden-by-filter')) return;
+
+      const previous = previousPositions.get(key);
+      if (!previous) return;
+
+      const current = panelElement.getBoundingClientRect();
+      const dx = previous.left - current.left;
+      const dy = previous.top - current.top;
+      if (Math.abs(dx) < PANEL_MOVE_EPSILON && Math.abs(dy) < PANEL_MOVE_EPSILON) return;
+
+      panelElement.style.transition = 'none';
+      panelElement.style.transform = `translate(${dx}px, ${dy}px)`;
+      movingPanels.push(panelElement);
+    });
+
+    if (movingPanels.length === 0) return;
+
+    movingPanels[0].getBoundingClientRect();
+    requestAnimationFrame(() => {
+      movingPanels.forEach((panelElement) => {
+        panelElement.style.transition = '';
+        panelElement.style.transform = '';
+      });
     });
   }
 
+  function forEachActivePanel(callback: PanelAction): void {
+    panelRuntimes.forEach((runtime) => {
+      if (activeRunKeys.has(runtime.key)) callback(runtime);
+    });
+  }
+
+  function resetRunTracking(): void {
+    doneCount = 0;
+    activeRunKeys = new Set();
+    completionOrder = [];
+  }
+
+  function applyPanelOrder(): void {
+    if (!rankByCompletionEnabled) {
+      panelRuntimes.forEach((runtime) => {
+        const base = initialOrder.get(runtime.key) ?? 0;
+        runtime.panelElement.style.order = String(base);
+      });
+      return;
+    }
+
+    const completedRank = new Map<SortKey, number>(completionOrder.map((key, idx) => [key, idx]));
+    const completedCount = completionOrder.length;
+
+    panelRuntimes.forEach((runtime) => {
+      const completed = completedRank.get(runtime.key);
+      const base = initialOrder.get(runtime.key) ?? 0;
+      runtime.panelElement.style.order = String(completed ?? (completedCount + base));
+    });
+  }
+
+  function updateCompletionOrder(key: SortKey): void {
+    if (completionOrder.includes(key)) return;
+    completionOrder = [...completionOrder, key];
+    if (!rankByCompletionEnabled) return;
+    const previous = measureVisiblePanelPositions();
+    applyPanelOrder();
+    animatePanelMoves(previous);
+  }
+
+  function onCompletionRankToggleChange(): void {
+    const previous = measureVisiblePanelPositions();
+    rankByCompletionEnabled = completionRankToggle.checked;
+    applyPanelOrder();
+    animatePanelMoves(previous);
+  }
+
+  function setControlsLocked(locked: boolean): void {
+    setPresetButtonsDisabled(locked);
+    setSortSelectorsDisabled(locked);
+    sizeSlider.disabled = locked;
+  }
+
+  function setRunState(nextState: RunState): void {
+    runState = nextState;
+    updateStartButton();
+  }
+
   function updateStartButton(): void {
-    if (isCompleted) {
+    if (runState === 'completed') {
       btnStart.textContent = '✓ 完了';
       btnStart.classList.remove('running');
       btnStart.disabled = true;
       return;
     }
-
+    if (runState === 'idle' && getSelectedKeys().length === 0) {
+      btnStart.textContent = '▶ スタート';
+      btnStart.classList.remove('running');
+      btnStart.disabled = true;
+      return;
+    }
     btnStart.disabled = false;
-    switch (runState) {
-      case 'running':
-        btnStart.textContent = '⏸ 一時停止';
-        btnStart.classList.add('running');
-        break;
-      case 'paused':
-        btnStart.textContent = '▶ 再開';
-        btnStart.classList.remove('running');
-        break;
-      default:
-        btnStart.textContent = '▶ スタート';
-        btnStart.classList.remove('running');
-        break;
+    if (runState === 'running') {
+      btnStart.textContent = '⏸ 一時停止';
+      btnStart.classList.add('running');
+    } else if (runState === 'paused') {
+      btnStart.textContent = '▶ 再開';
+      btnStart.classList.remove('running');
+    } else {
+      btnStart.textContent = '▶ スタート';
+      btnStart.classList.remove('running');
     }
   }
 
-  function renderPanelComplexities(): void {
-    PANEL_DEFINITIONS.forEach(({ containerId, complexity }) => {
-      const panel = root.getElementById(containerId)?.closest('.panel');
-      if (!panel || !complexity) return;
-
-      let complexityEl = panel.querySelector('.complexity') as HTMLElement | null;
-      if (!complexityEl) {
-        complexityEl = root.createElement('div');
-        complexityEl.className = 'complexity';
-        panel.querySelector('.panel-header')?.insertAdjacentElement('afterend', complexityEl);
+  function syncPanelVisibility(animate = true): void {
+    panelRuntimes.forEach((runtime) => {
+      const { panelElement, selector } = runtime;
+      clearHideTimer(runtime);
+      if (selector.checked) {
+        panelElement.classList.remove('hidden-by-filter', 'hiding-by-filter');
+        return;
       }
-
-      complexityEl.innerHTML = `
-        <span>平均: <strong>${complexity.average}</strong></span>
-        <span>最悪: <strong>${complexity.worst}</strong></span>
-      `;
+      if (!animate) {
+        panelElement.classList.remove('hiding-by-filter');
+        panelElement.classList.add('hidden-by-filter');
+        return;
+      }
+      if (panelElement.classList.contains('hidden-by-filter')) return;
+      panelElement.classList.add('hiding-by-filter');
+      runtime.hideTimer = setTimeout(() => {
+        const previousPositions = measureVisiblePanelPositions();
+        panelElement.classList.remove('hiding-by-filter');
+        panelElement.classList.add('hidden-by-filter');
+        animatePanelMoves(previousPositions);
+        runtime.hideTimer = null;
+      }, PANEL_HIDE_MS);
     });
   }
 
-  function onPanelDone(): void {
+  function renderComplexities(): void {
+    for (const def of PANEL_DEFINITIONS) {
+      const panelEl = root.getElementById(def.panelId);
+      if (!panelEl) continue;
+      let el = panelEl.querySelector('.complexity') as HTMLElement | null;
+      if (!el) {
+        el = root.createElement('div');
+        el.className = 'complexity';
+        panelEl.querySelector('.panel-header')?.insertAdjacentElement('afterend', el);
+      }
+      el.innerHTML =
+        `<span>平均: <strong>${def.complexity.average}</strong></span>` +
+        `<span>最悪: <strong>${def.complexity.worst}</strong></span>`;
+    }
+  }
+
+  // ── State transitions ──
+
+  function onDone(event: DoneEvent): void {
+    if (runState !== 'running') return;
     doneCount++;
-    if (doneCount === panels.length) {
-      runState = 'idle';
-      isCompleted = true;
-      updateStartButton();
-      setPresetButtonsDisabled(false);
-      sizeSlider.disabled = false;
+    updateCompletionOrder(event.key);
+    if (doneCount === activeRunKeys.size && activeRunKeys.size > 0) {
+      setRunState('completed');
+      activeRunKeys = new Set();
+      setControlsLocked(false);
     }
   }
 
   function reset(): void {
-    panels.forEach((panel) => panel.stop());
-    runState = 'idle';
-    isCompleted = false;
-    updateStartButton();
-    setPresetButtonsDisabled(false);
-    sizeSlider.disabled = false;
+    const previous = measureVisiblePanelPositions();
+    panelRuntimes.forEach(({ panel }) => panel.stop());
+    setRunState('idle');
+    resetRunTracking();
+    applyPanelOrder();
+    animatePanelMoves(previous);
+    setControlsLocked(false);
     applyArray(currentArray, currentPresetKey);
   }
 
   function start(): void {
-    doneCount = 0;
-    isCompleted = false;
+    const selected = getSelectedKeys();
+    if (selected.length === 0) { updateStartButton(); return; }
+    doneCount     = 0;
+    activeRunKeys = new Set(selected);
     const interval = getCurrentInterval();
-    panels.forEach((panel, index) => panel.start(PANEL_DEFINITIONS[index].algorithm, interval));
-    runState = 'running';
-    updateStartButton();
-    setPresetButtonsDisabled(true);
-    sizeSlider.disabled = true;
+    forEachActivePanel(({ panel, algorithm }) => {
+      panel.start(algorithm, interval);
+    });
+    completionOrder = [];
+    applyPanelOrder();
+    setRunState('running');
+    setControlsLocked(true);
   }
 
   function pause(): void {
-    panels.forEach((panel) => panel.pause());
-    runState = 'paused';
-    updateStartButton();
+    forEachActivePanel(({ panel }) => panel.pause());
+    setRunState('paused');
   }
 
   function resume(): void {
     const interval = getCurrentInterval();
-    panels.forEach((panel) => panel.resume(interval));
-    runState = 'running';
-    updateStartButton();
+    forEachActivePanel(({ panel }) => panel.resume(interval));
+    setRunState('running');
   }
+
+  // ── Event handlers ──
 
   const onSizeInput = () => {
     sizeLabel.textContent = sizeSlider.value;
-    applyArray(generateArrayByPreset(currentPresetKey), currentPresetKey);
+    applyArray(generateArray(currentPresetKey));
   };
 
   const onSpeedInput = () => {
     speedLabel.textContent = speedSlider.value;
     if (runState === 'running') {
       const interval = getCurrentInterval();
-      panels.forEach((panel) => panel.updateSpeed(interval));
+      forEachActivePanel(({ panel }) => panel.updateSpeed(interval));
     }
   };
 
-  const presetHandlers: Record<PresetKey, () => void> = {
-    random: () => applyArray(generateArrayByPreset('random'), 'random'),
-    fewDup: () => applyArray(generateArrayByPreset('fewDup'), 'fewDup'),
-    manyDup: () => applyArray(generateArrayByPreset('manyDup'), 'manyDup'),
-    sorted: () => applyArray(generateArrayByPreset('sorted'), 'sorted'),
-    reversed: () => applyArray(generateArrayByPreset('reversed'), 'reversed'),
+  const onSelectorChange = () => {
+    syncPanelVisibility();
+    if (runState === 'idle') updateStartButton();
+    if (runState === 'completed') applyArray(currentArray, currentPresetKey);
   };
 
   const onStartClick = () => {
-    if (runState === 'idle') {
-      start();
-    } else if (runState === 'running') {
-      pause();
-    } else {
-      resume();
+    switch (runState) {
+      case 'idle':
+        start();
+        break;
+      case 'running':
+        pause();
+        break;
+      case 'paused':
+        resume();
+        break;
+      default:
+        break;
     }
   };
 
-  renderPanelComplexities();
-  applyArray(generateArrayByPreset(currentPresetKey), currentPresetKey);
+  // Preset handlers generated from PRESET_DEFINITIONS
+  const presetHandlers = Object.fromEntries(
+    PRESET_DEFINITIONS.map(({ key }) => [key, () => applyArray(generateArray(key), key)])
+  ) as Record<PresetKey, () => void>;
+
+  // ── Init ──
+
+  renderComplexities();
+  applyArray(generateArray(currentPresetKey));
+  applyPanelOrder();
+  syncPanelVisibility(false);
   updateStartButton();
 
   sizeSlider.addEventListener('input', onSizeInput);
   speedSlider.addEventListener('input', onSpeedInput);
-
-  PRESET_DEFINITIONS.forEach(({ key }) => {
-    presetButtons[key].addEventListener('click', presetHandlers[key]);
-  });
-
+  completionRankToggle.addEventListener('change', onCompletionRankToggleChange);
   btnStart.addEventListener('click', onStartClick);
   btnReset.addEventListener('click', reset);
+  PRESET_DEFINITIONS.forEach(({ key }) => presetButtons[key].addEventListener('click', presetHandlers[key]));
+  panelRuntimes.forEach(({ selector }) => selector.addEventListener('change', onSelectorChange));
+
+  // ── Cleanup ──
 
   return () => {
     sizeSlider.removeEventListener('input', onSizeInput);
     speedSlider.removeEventListener('input', onSpeedInput);
-
-    PRESET_DEFINITIONS.forEach(({ key }) => {
-      presetButtons[key].removeEventListener('click', presetHandlers[key]);
-    });
-
+    completionRankToggle.removeEventListener('change', onCompletionRankToggleChange);
     btnStart.removeEventListener('click', onStartClick);
     btnReset.removeEventListener('click', reset);
-    panels.forEach((panel) => panel.stop());
+    PRESET_DEFINITIONS.forEach(({ key }) => presetButtons[key].removeEventListener('click', presetHandlers[key]));
+    panelRuntimes.forEach((runtime) => {
+      runtime.selector.removeEventListener('change', onSelectorChange);
+      clearHideTimer(runtime);
+    });
+    panelRuntimes.forEach(({ panel }) => panel.stop());
   };
 }

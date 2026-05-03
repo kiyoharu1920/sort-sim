@@ -1,3 +1,4 @@
+/** シェルソートのステップを逐次生成する。 */
 import type { SortStep } from '../types';
 
 export function* shellSort(array: number[]): Generator<SortStep, void, unknown> {

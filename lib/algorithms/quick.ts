@@ -1,3 +1,4 @@
+/** クイックソートのステップを逐次生成する。 */
 import type { SortStep } from '../types';
 
 function* partition(array: number[], low: number, high: number): Generator<SortStep, number, unknown> {

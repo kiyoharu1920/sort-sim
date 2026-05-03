@@ -1,3 +1,4 @@
+/** コムソートのステップを逐次生成する。 */
 import type { SortStep } from '../types';
 
 export function* combSort(array: number[]): Generator<SortStep, void, unknown> {

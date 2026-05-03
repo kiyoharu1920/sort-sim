@@ -1,10 +1,12 @@
+/** 1つのソートパネルの描画・進行管理を担当する。 */
 import type { SortAlgorithm, SortStep } from './types';
 
 interface SortPanelParams {
+  root?: Document;
   containerId: string;
   compareId: string;
   swapId: string;
-  onDone?: (() => void) | null;
+  onDone?: ((doneAtMs: number) => void) | null;
 }
 
 /**
@@ -16,20 +18,21 @@ export class SortPanel {
   private compareEl: HTMLElement;
   private swapEl: HTMLElement;
   private panel: HTMLElement;
-  private onDone: (() => void) | null;
+  private onDone: ((doneAtMs: number) => void) | null;
   private compareCount = 0;
   private swapCount = 0;
   private sortedIndices = new Set<number>();
   private array: number[] = [];
+  private maxValue = 1;
   private intervalId: ReturnType<typeof setInterval> | null = null;
   private generator: Generator<SortStep, void, unknown> | null = null;
   private activeIndices: number[] = [];
   private pivotIndex = -1;
 
-  constructor({ containerId, compareId, swapId, onDone }: SortPanelParams) {
-    const container = document.getElementById(containerId);
-    const compareEl = document.getElementById(compareId);
-    const swapEl = document.getElementById(swapId);
+  constructor({ root = document, containerId, compareId, swapId, onDone }: SortPanelParams) {
+    const container = root.getElementById(containerId);
+    const compareEl = root.getElementById(compareId);
+    const swapEl = root.getElementById(swapId);
 
     if (!(container instanceof HTMLElement)) {
       throw new Error(`Missing container element: ${containerId}`);
@@ -55,11 +58,8 @@ export class SortPanel {
 
   setArray(array: number[]): void {
     this.array = [...array];
-    this.compareCount = 0;
-    this.swapCount = 0;
-    this.sortedIndices = new Set<number>();
-    this.activeIndices = [];
-    this.pivotIndex = -1;
+    this.maxValue = array.length > 0 ? Math.max(...array) : 1;
+    this.resetProgressState();
     this.panel.classList.remove('done');
     this.updateStats();
     this.render();
@@ -67,33 +67,27 @@ export class SortPanel {
 
   start(generatorFn: SortAlgorithm, intervalMs: number): void {
     this.generator = generatorFn(this.array);
-    this.intervalId = setInterval(() => this.step(), intervalMs);
+    this.startInterval(intervalMs);
   }
 
   pause(): void {
-    if (this.intervalId !== null) {
-      clearInterval(this.intervalId);
-      this.intervalId = null;
-    }
+    this.clearIntervalTimer();
   }
 
   resume(intervalMs: number): void {
     if (!this.generator || this.intervalId !== null) return;
-    this.intervalId = setInterval(() => this.step(), intervalMs);
+    this.startInterval(intervalMs);
   }
 
   stop(): void {
-    if (this.intervalId !== null) {
-      clearInterval(this.intervalId);
-      this.intervalId = null;
-    }
+    this.clearIntervalTimer();
     this.generator = null;
   }
 
   updateSpeed(intervalMs: number): void {
     if (this.intervalId !== null) {
-      clearInterval(this.intervalId);
-      this.intervalId = setInterval(() => this.step(), intervalMs);
+      this.clearIntervalTimer();
+      this.startInterval(intervalMs);
     }
   }
 
@@ -131,36 +125,35 @@ export class SortPanel {
         this.pivotIndex = step.index;
         this.activeIndices = [];
         break;
-      case 'done':
-        break;
-      default:
-        break;
     }
 
     this.updateStats();
   }
 
   private finish(): void {
-    if (this.intervalId !== null) {
-      clearInterval(this.intervalId);
-      this.intervalId = null;
-    }
-
+    this.clearIntervalTimer();
     this.activeIndices = [];
     this.pivotIndex = -1;
-
-    for (let i = 0; i < this.array.length; i++) {
-      this.sortedIndices.add(i);
-    }
+    this.markAllSorted();
 
     this.panel.classList.add('done');
     this.render();
-    this.onDone?.();
+    this.onDone?.(performance.now());
+  }
+
+  private startInterval(intervalMs: number): void {
+    this.intervalId = setInterval(() => this.step(), intervalMs);
+  }
+
+  private clearIntervalTimer(): void {
+    if (this.intervalId === null) return;
+    clearInterval(this.intervalId);
+    this.intervalId = null;
   }
 
   private render(): void {
     const bars = this.container.children;
-    const max = this.array.length > 0 ? Math.max(...this.array) : 1;
+    const max = this.maxValue;
 
     if (bars.length !== this.array.length) {
       this.rebuildBars();
@@ -186,13 +179,27 @@ export class SortPanel {
 
   private rebuildBars(): void {
     this.container.innerHTML = '';
-    const max = this.array.length > 0 ? Math.max(...this.array) : 1;
+    const max = this.maxValue;
 
     for (let i = 0; i < this.array.length; i++) {
       const bar = document.createElement('div');
       bar.className = 'bar';
       bar.style.height = `${(this.array[i] / max) * 100}%`;
       this.container.appendChild(bar);
+    }
+  }
+
+  private resetProgressState(): void {
+    this.compareCount = 0;
+    this.swapCount = 0;
+    this.sortedIndices = new Set<number>();
+    this.activeIndices = [];
+    this.pivotIndex = -1;
+  }
+
+  private markAllSorted(): void {
+    for (let i = 0; i < this.array.length; i++) {
+      this.sortedIndices.add(i);
     }
   }
 

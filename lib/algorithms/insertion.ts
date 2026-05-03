@@ -1,3 +1,4 @@
+/** 挿入ソートのステップを逐次生成する。 */
 import type { SortStep } from '../types';
 
 export function* insertionSort(array: number[]): Generator<SortStep, void, unknown> {

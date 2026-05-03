@@ -1,3 +1,4 @@
+/** ヒープソートのステップを逐次生成する。 */
 import type { SortStep } from '../types';
 
 function* heapify(array: number[], n: number, i: number): Generator<SortStep, void, unknown> {

@@ -1,3 +1,4 @@
+/** 選択ソートのステップを逐次生成する。 */
 import type { SortStep } from '../types';
 
 export function* selectionSort(array: number[]): Generator<SortStep, void, unknown> {
