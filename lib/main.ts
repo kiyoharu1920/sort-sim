@@ -35,7 +35,6 @@ interface PanelRuntime {
 }
 
 type PanelAction = (runtime: PanelRuntime) => void;
-type DoneEvent = { key: SortKey; doneAtMs: number };
 
 interface CoreElements {
   sizeSlider: HTMLInputElement;
@@ -75,7 +74,7 @@ function collectPresetButtons(root: Document): Record<PresetKey, HTMLButtonEleme
 
 function buildPanelRuntimes(
   root: Document,
-  onDone: (event: DoneEvent) => void,
+  onDone: (key: SortKey) => void,
 ): PanelRuntime[] | null {
   const runtimes: PanelRuntime[] = [];
   for (const def of PANEL_DEFINITIONS) {
@@ -94,7 +93,7 @@ function buildPanelRuntimes(
         containerId: def.containerId,
         compareId: def.compareId,
         swapId: def.swapId,
-        onDone: (doneAtMs) => onDone({ key: def.key, doneAtMs }),
+        onDone: () => onDone(def.key),
       }),
     });
   }
@@ -233,20 +232,22 @@ export function mountSortVisualizer(root: Document = document): () => void {
     });
   }
 
-  function updateCompletionOrder(key: SortKey): void {
-    if (completionOrder.includes(key)) return;
-    completionOrder = [...completionOrder, key];
-    if (!rankByCompletionEnabled) return;
+  function applyPanelOrderWithAnimation(): void {
     const previous = measureVisiblePanelPositions();
     applyPanelOrder();
     animatePanelMoves(previous);
   }
 
+  function updateCompletionOrder(key: SortKey): void {
+    if (completionOrder.includes(key)) return;
+    completionOrder = [...completionOrder, key];
+    if (!rankByCompletionEnabled) return;
+    applyPanelOrderWithAnimation();
+  }
+
   function onCompletionRankToggleChange(): void {
-    const previous = measureVisiblePanelPositions();
     rankByCompletionEnabled = completionRankToggle.checked;
-    applyPanelOrder();
-    animatePanelMoves(previous);
+    applyPanelOrderWithAnimation();
   }
 
   function setControlsLocked(locked: boolean): void {
@@ -329,10 +330,10 @@ export function mountSortVisualizer(root: Document = document): () => void {
 
   // ── State transitions ──
 
-  function onDone(event: DoneEvent): void {
+  function onDone(key: SortKey): void {
     if (runState !== 'running') return;
     doneCount++;
-    updateCompletionOrder(event.key);
+    updateCompletionOrder(key);
     if (doneCount === activeRunKeys.size && activeRunKeys.size > 0) {
       setRunState('completed');
       activeRunKeys = new Set();
@@ -341,12 +342,10 @@ export function mountSortVisualizer(root: Document = document): () => void {
   }
 
   function reset(): void {
-    const previous = measureVisiblePanelPositions();
     panelRuntimes.forEach(({ panel }) => panel.stop());
     setRunState('idle');
     resetRunTracking();
-    applyPanelOrder();
-    animatePanelMoves(previous);
+    applyPanelOrderWithAnimation();
     setControlsLocked(false);
     applyArray(currentArray, currentPresetKey);
   }

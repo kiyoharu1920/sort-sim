@@ -37,6 +37,11 @@ function* quickSortRange(array: number[], low: number, high: number): Generator<
 }
 
 export function* quickSort(array: number[]): Generator<SortStep, void, unknown> {
+  if (array.length <= 1) {
+    if (array.length === 1) yield { type: 'sorted', index: 0 };
+    yield { type: 'done' };
+    return;
+  }
   yield* quickSortRange(array, 0, array.length - 1);
   yield { type: 'done' };
 }

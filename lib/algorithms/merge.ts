@@ -30,15 +30,24 @@ function* merge(array: number[], left: number, mid: number, right: number): Gene
 }
 
 function* mergeSortRange(array: number[], left: number, right: number): Generator<SortStep, void, unknown> {
-  if (left < right) {
-    const mid = Math.floor((left + right) / 2);
-    yield* mergeSortRange(array, left, mid);
-    yield* mergeSortRange(array, mid + 1, right);
-    yield* merge(array, left, mid, right);
-  }
+  if (left >= right) return;
+  const mid = Math.floor((left + right) / 2);
+  yield* mergeSortRange(array, left, mid);
+  yield* mergeSortRange(array, mid + 1, right);
+
+  // 連結境界が既に整列順なら merge を省略できる。
+  yield { type: 'compare', indices: [mid, mid + 1] };
+  if (array[mid] <= array[mid + 1]) return;
+
+  yield* merge(array, left, mid, right);
 }
 
 export function* mergeSort(array: number[]): Generator<SortStep, void, unknown> {
+  if (array.length <= 1) {
+    if (array.length === 1) yield { type: 'sorted', index: 0 };
+    yield { type: 'done' };
+    return;
+  }
   yield* mergeSortRange(array, 0, array.length - 1);
   for (let i = 0; i < array.length; i++) {
     yield { type: 'sorted', index: i };

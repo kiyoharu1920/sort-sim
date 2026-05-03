@@ -73,7 +73,6 @@ export function SortVisualizer() {
                 <span className="toggle-option-thumb" />
               </span>
               <span className="toggle-option-text">完了順で並び替え</span>
-              <span className="toggle-option-badge" aria-hidden="true">AUTO</span>
             </label>
           </div>
         </header>

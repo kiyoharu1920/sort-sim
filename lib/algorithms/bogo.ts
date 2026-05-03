@@ -25,6 +25,11 @@ function* insertionFallback(array: number[]): Generator<SortStep, void, unknown>
 
 export function* bogoSort(array: number[]): Generator<SortStep, void, unknown> {
   const n = array.length;
+  if (n <= 1) {
+    if (n === 1) yield { type: 'sorted', index: 0 };
+    yield { type: 'done' };
+    return;
+  }
   let attempts = 0;
 
   while (!isSorted(array) && attempts < MAX_ATTEMPTS) {

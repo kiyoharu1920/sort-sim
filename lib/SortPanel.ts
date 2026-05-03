@@ -6,7 +6,7 @@ interface SortPanelParams {
   containerId: string;
   compareId: string;
   swapId: string;
-  onDone?: ((doneAtMs: number) => void) | null;
+  onDone?: (() => void) | null;
 }
 
 /**
@@ -18,7 +18,7 @@ export class SortPanel {
   private compareEl: HTMLElement;
   private swapEl: HTMLElement;
   private panel: HTMLElement;
-  private onDone: ((doneAtMs: number) => void) | null;
+  private onDone: (() => void) | null;
   private compareCount = 0;
   private swapCount = 0;
   private sortedIndices = new Set<number>();
@@ -138,7 +138,7 @@ export class SortPanel {
 
     this.panel.classList.add('done');
     this.render();
-    this.onDone?.(performance.now());
+    this.onDone?.();
   }
 
   private startInterval(intervalMs: number): void {

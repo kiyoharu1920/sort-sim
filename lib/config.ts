@@ -48,8 +48,8 @@ export const PANEL_DEFINITIONS: PanelDefinition[] = [
 
 export const PRESET_DEFINITIONS: PresetDefinition[] = [
   { key: 'random',   label: 'ランダム',   buttonId: 'btn-random' },
-  { key: 'fewDup',   label: '重複あり',   buttonId: 'btn-few-dup' },
-  { key: 'manyDup',  label: '重複多い',   buttonId: 'btn-many-dup' },
+  { key: 'fewDup',   label: '重複あり少',   buttonId: 'btn-few-dup' },
+  { key: 'manyDup',  label: '重複あり多',   buttonId: 'btn-many-dup' },
   { key: 'sorted',   label: 'ソート済み', buttonId: 'btn-sorted' },
   { key: 'reversed', label: '逆順',       buttonId: 'btn-reversed' },
 ];

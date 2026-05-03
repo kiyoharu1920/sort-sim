@@ -3,6 +3,11 @@ import type { SortStep } from '../types';
 
 export function* insertionSort(array: number[]): Generator<SortStep, void, unknown> {
   const n = array.length;
+  if (n <= 1) {
+    if (n === 1) yield { type: 'sorted', index: 0 };
+    yield { type: 'done' };
+    return;
+  }
   yield { type: 'sorted', index: 0 };
   for (let i = 1; i < n; i++) {
     let j = i;

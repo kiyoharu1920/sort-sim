@@ -29,6 +29,11 @@ function* heapify(array: number[], n: number, i: number): Generator<SortStep, vo
 
 export function* heapSort(array: number[]): Generator<SortStep, void, unknown> {
   const n = array.length;
+  if (n <= 1) {
+    if (n === 1) yield { type: 'sorted', index: 0 };
+    yield { type: 'done' };
+    return;
+  }
 
   for (let i = Math.floor(n / 2) - 1; i >= 0; i--) {
     yield* heapify(array, n, i);
