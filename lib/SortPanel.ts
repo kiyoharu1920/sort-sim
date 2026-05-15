@@ -116,6 +116,7 @@ export class SortPanel {
         break;
       case 'place':
         this.activeIndices = step.indices;
+        this.swapCount++;
         break;
       case 'sorted':
         this.sortedIndices.add(step.index);
